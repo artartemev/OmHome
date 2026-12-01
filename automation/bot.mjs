@@ -13,7 +13,7 @@
 
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -143,6 +143,29 @@ async function handle(messages) {
   await say(code === 0 ? '🏁 Готово. Жду следующий анонс.' : `⚠️ Публикация упала (код ${code}) — подробности в логе. Жду следующий анонс.`);
 }
 
+// A queue on the server's disk: an announcement prepared outside the chat (e.g. by Claude over `railway ssh`) —
+// a folder with announcement.txt and its photos (in name order: first — first event). Taken between polls, then it
+// goes exactly like a message: previews come to the chat for ✅/❌. announcement.txt is written last (it marks the job ready).
+const QUEUE = process.env.BOT_QUEUE ?? join(tmpdir(), 'omhome-queue');
+async function nextJob() {
+  const names = existsSync(QUEUE) ? (await readdir(QUEUE)).filter((name) => !name.startsWith('.')).sort() : [];
+  for (const name of names) {
+    const dir = join(QUEUE, name);
+    if (!existsSync(join(dir, 'announcement.txt'))) continue;
+    const taken = join(QUEUE, `.${name}`);
+    await rename(dir, taken); // never twice, even if the run fails
+    const photos = (await readdir(taken)).filter((file) => /\.(jpe?g|png|webp)$/i.test(file)).sort().map((file) => join(taken, file));
+    return { file: join(taken, 'announcement.txt'), photos };
+  }
+  return null;
+}
+
+async function runJob(job) {
+  await say(`🛠 Анонс из очереди${job.photos.length ? ` (+${job.photos.length} фото)` : ''}:\n\n${await readFile(job.file, 'utf8')}\n\nСобираю афиши — превью придут сюда на ✅/❌.`);
+  const code = await publish(job.file, job.photos);
+  await say(code === 0 ? '🏁 Готово. Жду следующий анонс.' : `⚠️ Публикация упала (код ${code}) — подробности в логе. Жду следующий анонс.`);
+}
+
 for (const file of process.argv.slice(2)) {
   await say('🛠 Собираю афиши — превью придут сюда на ✅/❌.');
   const code = await publish(resolve(file), []);
@@ -153,7 +176,12 @@ console.log('📬 Бот слушает анонсы…');
 if (process.env.BOT_SYNC_GIT) setInterval(() => logMemory('раз в час'), 3_600_000);
 for (;;) {
   try {
-    const messages = await poll(50);
+    const job = await nextJob();
+    if (job) {
+      await runJob(job);
+      continue;
+    }
+    const messages = await poll(20);
     if (!messages.length) continue;
     // An album arrives as several messages in a row: give the rest of it a moment to come.
     if (messages.some((message) => message.media_group_id)) messages.push(...(await poll(3)));

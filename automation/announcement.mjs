@@ -314,6 +314,14 @@ export function foldIntoMain([main, ...others]) {
   return [{ ...main, also: [main.also, ...mentions].filter(Boolean).join('\n') }];
 }
 
+// The latest earlier event with the same title on the site — «как всегда»: its text and subtitle are reused.
+export function previousOf(event, siteEvents) {
+  const title = event.title.trim().toLowerCase();
+  return siteEvents
+    .filter((other) => other.title.trim().toLowerCase() === title && other.date < event.date && other.description)
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+}
+
 // Shape stored in public/events.json for the website.
 export function toSiteEvent(event, posterPath) {
   const { warnings, times, weekday, instagram, contact, formatNote, also, picture, ...rest } = event;

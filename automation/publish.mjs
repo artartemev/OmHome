@@ -45,6 +45,7 @@ import {
   mergeRepeats,
   parseSchedule,
   todayIso,
+  previousOf,
   toScheduleBlock,
   toSiteEvent,
   wantsOnePost
@@ -59,7 +60,7 @@ import {
   structureAnnouncement
 } from './gemini.mjs';
 import { instagramConfigured, publishPost, toInstagramCaption } from './instagram.mjs';
-import { markPoolPhotoUsed, pickPoolPhoto } from './photo_pool.mjs';
+import { markPoolPhotoUsed, pickPoolPhoto, rememberEventPhoto, rememberedEventPhoto } from './photo_pool.mjs';
 import { renderPoster, storyFromPoster } from './poster/render.mjs';
 
 const EVENTS_FILE = resolve('public/events.json');
@@ -189,6 +190,9 @@ function siteAction(state) {
       committed.updatedAt = new Date().toISOString().slice(0, 10);
       await writeFile(EVENTS_FILE, `${JSON.stringify(committed, null, 2)}\n`);
       const posters = [`${POSTERS_DIR}/${state.event.id}.jpg`, `${POSTERS_DIR}/${state.event.id}-story.jpg`].filter((path) => existsSync(path));
+      // Its photo stays for next time («как всегда» → the same picture). Pool photos (kirtan) keep rotating instead.
+      const remembered = await rememberEventPhoto(state.event.id.slice(11), state.photo).catch(() => null);
+      if (remembered) posters.push(remembered);
       try {
         git('add', 'public/events.json', ...posters, 'automation/photos/history.json');
         // Nothing new for the site (the same event is already there) — nothing to commit, and that is fine.
@@ -465,7 +469,21 @@ for (const event of events) {
   // How this kind of evening goes (a play reading: everyone takes a role) — Gemini tells it in the post.
   const haystack = [event.title, event.subtitle, event.description].filter(Boolean).join(' ').toLowerCase();
   event.formatNote = Object.entries(defaults.formats ?? {}).find(([key]) => haystack.includes(key))?.[1];
-  const standardText = !event.description && Boolean(defaults.descriptions[event.category]);
+  // «Кровь на часовой башне как всегда» — no text given, but the event was announced before: its last text (retold
+  // anew) and subtitle are taken from the site instead of a generic one.
+  // Kinds with a standard text of their own (kirtan) keep it: their last post may carry one-off news.
+  const previous = event.description || defaults.descriptions[event.category] ? undefined : previousOf(event, site.events);
+  if (previous) {
+    event.subtitle ??= previous.subtitle;
+    event.description = previous.description;
+    try {
+      event.description = await rewriteDescription(event, 'vary');
+    } catch (error) {
+      console.warn(`⚠️  ${event.title}: прошлый текст без пересказа — ${error.message}`);
+    }
+    console.log(`♻️  ${event.title}: текст взят из анонса ${previous.date} и пересказан заново`);
+  }
+  const standardText = Boolean(previous) || (!event.description && Boolean(defaults.descriptions[event.category]));
   // "As usual" events get the standard text, retold by Gemini each time so the posts don't repeat word for word.
   if (!event.description && defaults.descriptions[event.category]) {
     event.description = defaults.descriptions[event.category];
@@ -499,6 +517,11 @@ for (const event of events) {
   if (!readyPoster && !photo) {
     photo = await pickPoolPhoto(event.category);
     if (photo) console.log(`🖼  ${event.title}: фото из ротации — ${photo.split('/').pop()}`);
+  }
+  // The same event again: the photo of its last poster, not a new drawing.
+  if (!readyPoster && !photo) {
+    photo = rememberedEventPhoto(event.id.slice(11));
+    if (photo) console.log(`🖼  ${event.title}: фото как в прошлый раз`);
   }
   if (!readyPoster && !photo && values['ai-photo']) {
     await notify(`🎨 ${event.title}: фото не приложено — рисую (FLUX), это ~полминуты…`);

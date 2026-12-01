@@ -2,7 +2,8 @@
 // automation/photos/<category>/ holds the pool; automation/photos/history.json remembers when each photo was used,
 // so every time the least recently used one is taken and the same photo never appears twice in a row.
 
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 const ROOT = resolve('automation/photos');
@@ -36,4 +37,21 @@ export async function markPoolPhotoUsed(photoPath, date) {
   const history = await readHistory();
   history[category] = { ...(history[category] ?? {}), [file]: date };
   await writeFile(HISTORY, `${JSON.stringify(history, null, 2)}\n`);
+}
+
+// The photo of the last announcement of an event (without a pool of its own), kept so that next time «как всегда»
+// gets the same picture instead of a new FLUX drawing: automation/photos/events/<slug>.jpg.
+export const eventPhotoPath = (slug) => join(ROOT, 'events', `${slug}.jpg`);
+
+export function rememberedEventPhoto(slug) {
+  const path = eventPhotoPath(slug);
+  return existsSync(path) ? path : null;
+}
+
+export async function rememberEventPhoto(slug, photoPath) {
+  if (!photoPath || photoPath.startsWith(ROOT)) return null; // pool photos and the remembered one itself stay as they are
+  await mkdir(join(ROOT, 'events'), { recursive: true });
+  const path = eventPhotoPath(slug);
+  await copyFile(photoPath, path);
+  return path;
 }

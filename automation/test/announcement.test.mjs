@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { existsSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { parseSchedule, foldIntoMain, formatPost, guessCategory, wantsOnePost, looksStrict, mergeRepeats, toScheduleBlock, toSiteEvent } from '../announcement.mjs';
+import { parseSchedule, previousOf, foldIntoMain, formatPost, guessCategory, wantsOnePost, looksStrict, mergeRepeats, toScheduleBlock, toSiteEvent } from '../announcement.mjs';
 
 const today = '2026-10-11';
 
@@ -228,4 +228,15 @@ test('a «картинка:» line is a wish for the photo, not part of the text
   assert.equal(event.description, 'Текст.');
   assert.equal(event.picture, 'сближение двух людей, парня и девушки');
   assert.equal(toSiteEvent(event).picture, undefined);
+});
+
+test('«как всегда» finds the latest earlier announcement of the same event', () => {
+  const site = [
+    { title: 'Кровь на часовой башне', date: '2026-11-09', description: 'старый' },
+    { title: 'Кровь на часовой башне', date: '2026-11-29', description: 'последний', subtitle: 'настольная игра' },
+    { title: 'Кровь на часовой башне', date: '2026-12-20', description: 'будущий' },
+    { title: 'Киртан', date: '2026-11-30', description: 'другое' }
+  ];
+  assert.equal(previousOf({ title: 'кровь на часовой башне', date: '2026-12-07' }, site).description, 'последний');
+  assert.equal(previousOf({ title: 'Одиссея', date: '2026-12-07' }, site), undefined);
 });
