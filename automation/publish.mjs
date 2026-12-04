@@ -10,7 +10,7 @@
 // or generated for that event. Without a photo, recurring events (kirtan) rotate through automation/photos/<type>/;
 // --ai-photo only fills what is still missing.
 // --site adds one more approval: commit + push public/events.json and posters so omhome.space updates.
-// --only telegram,site,instagram limits the run to those kinds of actions.
+// --only telegram,site,instagram,threads limits the run to those kinds of actions.
 // Poster colour is fixed per event type (kirtan — teal, cinema — ocean, games — navy, …); --palette overrides it.
 // Without --send it is a dry run: posters are rendered, public/events.json is updated and the posts are printed.
 //
@@ -27,6 +27,7 @@
 //   TELEGRAM_REPOST_CHAT_IDS  chats where the bot is a member, "id=Name,id=Name" (e.g. -1001234=Волшебный чат)
 //   (Волшебный чат and @VeronikaKirpichenko get the whole week in one message — weekly.mjs)
 //   IG_ACCESS_TOKEN (IG_USER_ID optional) Instagram post + story (see instagram.mjs)
+//   THREADS_TOKEN                       Threads post from @artartemev (see threads.mjs)
 //   GEMINI_API_KEY, CLOUDFLARE_*        for --ai-text / --ai-photo
 
 import { execFileSync } from 'node:child_process';
@@ -60,6 +61,7 @@ import {
   structureAnnouncement
 } from './gemini.mjs';
 import { instagramConfigured, publishPost, toInstagramCaption } from './instagram.mjs';
+import { publishThread, threadsConfigured, toThreadsText } from './threads.mjs';
 import { markPoolPhotoUsed, pickPoolPhoto, rememberEventPhoto, rememberedEventPhoto } from './photo_pool.mjs';
 import { renderPoster, storyFromPoster } from './poster/render.mjs';
 
@@ -229,6 +231,26 @@ function instagramActions(state) {
       run: async () => {
         const link = await publishPost(state.posterPath, caption());
         await notify(`📱 Не забудь поделиться постом «${state.event.title}» в историю${link ? `:\n${link}` : ' — он уже в профиле omhome.cnx.'}`);
+      }
+    }
+  ];
+}
+
+// Threads also takes the poster from omhome.space, so it goes after the site, next to Instagram. 500 characters at most:
+// the post is cut to fit, with a link to the afisha and the channel at the end.
+function threadsActions(state) {
+  if (!threadsConfigured()) return [];
+  const text = () => toThreadsText(state.caption, '\n\nАфиша: omhome.space · t.me/omhome_thai');
+  return [
+    {
+      kind: 'threads',
+      group: state,
+      label: () => `🧵 Пост в Threads — ${state.event.title}`,
+      image: () => state.posterPath,
+      text,
+      run: async () => {
+        const link = await publishThread(state.posterPath, text());
+        if (link) await notify(`🧵 «${state.event.title}» в Threads:\n${link}`);
       }
     }
   ];
@@ -566,11 +588,11 @@ if (values.send) {
     await notify('ℹ️ Сайт и Instagram пропускаю: на сервере нет GITHUB_TOKEN. Пост в канал — как обычно.');
   }
 
-  // Each announcement goes through its own steps in order — channel, site, Instagram — so every event gets its own
+  // Each announcement goes through its own steps in order — channel, site, Instagram, Threads — so every event gets its own
   // site preview (one shared step for several events showed only the first poster and looked like the rest were skipped).
   for (const state of ready) {
     actions.push(...eventActions(state));
-    if (canPushSite) actions.push(...(values.site ? [siteAction(state)] : []), ...instagramActions(state));
+    if (canPushSite) actions.push(...(values.site ? [siteAction(state)] : []), ...instagramActions(state), ...threadsActions(state));
   }
 }
 
