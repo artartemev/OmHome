@@ -120,7 +120,7 @@ npm run publish:events -- schedule.txt --ai-photo
 
 ## Instagram
 
-Публикация через официальный Instagram API с входом через Instagram (`automation/instagram.mjs`, `graph.instagram.com`): нужен профессиональный аккаунт, приложение Meta и токен пользователя Instagram (`IG…`) с `instagram_business_content_publish` — `IG_ACCESS_TOKEN` в `.env` (`IG_USER_ID` необязателен). Проверить токен, ничего не публикуя: `node automation/instagram_check.mjs`. Instagram сам скачивает картинку по ссылке, поэтому афиши должны быть уже задеплоены на omhome.space (`IG_PUBLIC_BASE_URL`). На живом аккаунте ещё не проверялось — первый запуск лучше провести вместе.
+Публикация через официальный Instagram API с входом через Instagram (`automation/instagram.mjs`, `graph.instagram.com`): нужен профессиональный аккаунт, приложение Meta и токен пользователя Instagram (`IG…`) с `instagram_business_content_publish` — `IG_ACCESS_TOKEN` в `.env` (`IG_USER_ID` необязателен). Проверить токен, ничего не публикуя: `node automation/instagram_check.mjs`. Instagram сам скачивает картинку по ссылке, поэтому афиши должны быть уже задеплоены на omhome.space (`IG_PUBLIC_BASE_URL`). Токен живёт 60 дней: бот сам продлевает его раз в неделю и после постов, новый ключ хранит в файле на сервере (`IG_TOKEN_FILE`). Если токен умер или не продлевается, бот пишет об этом в чат. Полная пересборка сервера этот файл стирает, тогда снова берётся `IG_ACCESS_TOKEN` из переменных.
 
 ## Архив
 

@@ -1,4 +1,8 @@
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 // Instagram publishing through the official Instagram API with Instagram Login (token starts with IG…).
 //
@@ -6,13 +10,57 @@ import { stat } from 'node:fs/promises';
 //   IG_USER_ID        optional: Instagram professional account id (default: me)
 //   IG_ACCESS_TOKEN   Instagram User token (IG…) with instagram_business_content_publish
 //   IG_PUBLIC_BASE_URL where posters are publicly reachable, default https://omhome.space
+//   IG_TOKEN_FILE     where the renewed token is kept, default <tmp>/omhome-instagram-token.json
 //
 // Instagram downloads the image itself, so the poster must already be online: commit and deploy public/posters first.
-// Not exercised against a live account yet — the first run should be watched.
+//
+// The token lives 60 days. Instagram renews a living one, but answers with a NEW token, which is kept in IG_TOKEN_FILE;
+// an expired one can only be issued again by hand. The bot renews it weekly (see renewInstagramToken), every post too.
+// After a server rebuild the file is gone and IG_ACCESS_TOKEN is used again: the bot tells at once if it has expired.
 
 const GRAPH = 'https://graph.instagram.com/v21.0';
 
 export const instagramConfigured = () => Boolean(process.env.IG_ACCESS_TOKEN);
+
+const TOKEN_FILE = () => process.env.IG_TOKEN_FILE ?? join(tmpdir(), 'omhome-instagram-token.json');
+const WEEK = 7 * 86_400_000;
+const origin = () => createHash('sha256').update(process.env.IG_ACCESS_TOKEN ?? '').digest('hex');
+
+// The renewed token, if it grew from the IG_ACCESS_TOKEN set now: after a new one is put there, the old file is ignored.
+function saved() {
+  try {
+    const data = JSON.parse(readFileSync(TOKEN_FILE(), 'utf8'));
+    return data.token && data.from === origin() && data.expiresAt > Date.now() ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+const token = () => saved()?.token ?? process.env.IG_ACCESS_TOKEN;
+
+// Renews the token when the last renewal is a week old. → null when all is well, or a text for the chat when the
+// token is dead or about to be. Never throws: a network failure is only logged, the next check tries again.
+export async function renewInstagramToken() {
+  if (!instagramConfigured()) return null;
+  const current = saved();
+  if (current && Date.now() - current.renewedAt < WEEK) return null;
+  try {
+    const query = new URLSearchParams({ grant_type: 'ig_refresh_token', access_token: token() });
+    const json = await (await fetch(`https://graph.instagram.com/refresh_access_token?${query}`)).json();
+    if (json.access_token) {
+      const data = { from: origin(), token: json.access_token, renewedAt: Date.now(), expiresAt: Date.now() + json.expires_in * 1000 };
+      writeFileSync(TOKEN_FILE(), JSON.stringify(data), { mode: 0o600 });
+      console.log(`🔑 Instagram: токен продлён до ${new Date(data.expiresAt).toISOString().slice(0, 10)}`);
+      return null;
+    }
+    console.warn(`⚠️  Instagram: токен не продлён — ${json.error?.message ?? 'пустой ответ'}`);
+    if (json.error?.code === 190) return '🔑 Токен Instagram больше не действует, посты туда не уйдут.';
+  } catch (error) {
+    console.warn(`⚠️  Instagram: токен не продлён — ${error.message}`);
+  }
+  const days = current ? Math.floor((current.expiresAt - Date.now()) / 86_400_000) : Infinity;
+  return days <= 14 ? `🔑 Токен Instagram не продлевается, а жить ему осталось дней: ${days}.` : null;
+}
 
 // With Instagram Login the token already belongs to the account, so "me" works when IG_USER_ID is not set.
 const account = () => process.env.IG_USER_ID || 'me';
@@ -23,7 +71,7 @@ export function publicUrl(localPath) {
 }
 
 async function graph(path, params) {
-  const body = new URLSearchParams({ ...params, access_token: process.env.IG_ACCESS_TOKEN });
+  const body = new URLSearchParams({ ...params, access_token: token() });
   const response = await fetch(`${GRAPH}/${path}`, { method: 'POST', body });
   const json = await response.json();
   if (json.error) throw new Error(`Instagram: ${json.error.message}`);
@@ -48,7 +96,7 @@ export async function assertOnline(url, localPath, timeoutMs = 8 * 60 * 1000) {
 
 async function waitUntilReady(containerId) {
   for (let attempt = 0; attempt < 20; attempt++) {
-    const response = await fetch(`${GRAPH}/${containerId}?fields=status_code&access_token=${process.env.IG_ACCESS_TOKEN}`);
+    const response = await fetch(`${GRAPH}/${containerId}?fields=status_code&access_token=${token()}`);
     const { status_code: status } = await response.json();
     if (status === 'FINISHED') return;
     if (status === 'ERROR') throw new Error('Instagram не смог обработать картинку');
@@ -79,8 +127,9 @@ async function publish(params, localPath) {
 // → link to the published post (for the «поделись в историю» reminder).
 export async function publishPost(imagePath, caption) {
   const { id } = await publish({ image_url: publicUrl(imagePath), caption }, imagePath);
+  await renewInstagramToken();
   try {
-    const response = await fetch(`${GRAPH}/${id}?fields=permalink&access_token=${process.env.IG_ACCESS_TOKEN}`);
+    const response = await fetch(`${GRAPH}/${id}?fields=permalink&access_token=${token()}`);
     return (await response.json()).permalink ?? null;
   } catch {
     return null;

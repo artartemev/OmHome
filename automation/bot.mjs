@@ -17,6 +17,7 @@ import { mkdtemp, readdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { renewInstagramToken } from './instagram.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CHAT = String(process.env.TELEGRAM_APPROVAL_CHAT_ID ?? '');
@@ -172,7 +173,19 @@ for (const file of process.argv.slice(2)) {
   await say(code === 0 ? '🏁 Готово. Жду следующий анонс.' : `⚠️ Публикация упала (код ${code}). Жду следующий анонс.`);
 }
 
+// Instagram's token is kept alive even when nothing is posted for weeks; if it cannot be, the chat hears about it
+// before an announcement fails — at start, and then at most once a week.
+let tokenWarnedAt = 0;
+async function checkTokens() {
+  const problem = await renewInstagramToken();
+  if (!problem || Date.now() - tokenWarnedAt < 7 * 86_400_000) return;
+  tokenWarnedAt = Date.now();
+  await say(`${problem}\n\nВыпустите новый: developers.facebook.com/apps → приложение → Instagram API → «Сгенерируйте маркеры доступа», и вставьте его в IG_ACCESS_TOKEN на Railway.`);
+}
+
 console.log('📬 Бот слушает анонсы…');
+checkTokens();
+setInterval(checkTokens, 86_400_000);
 if (process.env.BOT_SYNC_GIT) setInterval(() => logMemory('раз в час'), 3_600_000);
 for (;;) {
   try {
