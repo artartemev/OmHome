@@ -35,6 +35,13 @@ async function loadChromium() {
   }
 }
 
+// Without Playwright's own Chromium (a Mac, not the server) the installed Google Chrome draws the posters.
+const launch = (chromium) =>
+  chromium.launch().catch((error) => {
+    if (!/Executable doesn't exist/.test(error.message)) throw error;
+    return chromium.launch({ channel: 'chrome' });
+  });
+
 export async function renderPoster({ date, dates, time, title, subtitle, photo, palette = 'teal', out, formats = ['post', 'story'] }) {
   const [year, month, day] = date.split('-').map(Number);
   const colors = PALETTES[palette] ?? PALETTES.teal;
@@ -52,7 +59,7 @@ export async function renderPoster({ date, dates, time, title, subtitle, photo, 
   };
 
   const chromium = await loadChromium();
-  const browser = await chromium.launch();
+  const browser = await launch(chromium);
   const written = [];
   try {
     await mkdir(dirname(resolve(out)), { recursive: true });
@@ -83,7 +90,7 @@ export async function renderPoster({ date, dates, time, title, subtitle, photo, 
 // Story version of a ready poster (e.g. from Figma): the poster centred on a 1080×1920 frame of its own colour.
 export async function storyFromPoster(posterPath, out) {
   const chromium = await loadChromium();
-  const browser = await chromium.launch();
+  const browser = await launch(chromium);
   try {
     const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
     // A data URL keeps the canvas untainted, so the page can read the poster's corner colour.

@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { publicUrl } from './instagram.mjs';
+import { assertOnline, publicUrl } from './instagram.mjs';
 
 // Threads publishing through the official Threads API (graph.threads.net).
 //
@@ -64,6 +64,8 @@ async function waitUntilReady(containerId) {
 // → link to the published post.
 export async function publishThread(imagePath, text) {
   const image = imagePath ? { media_type: 'IMAGE', image_url: publicUrl(imagePath) } : { media_type: 'TEXT' };
+  // Its own wait: Instagram, which goes first and waits too, may be skipped or not configured.
+  if (imagePath) await assertOnline(publicUrl(imagePath), imagePath);
   const container = await call('me/threads', { ...image, text });
   await waitUntilReady(container.id);
   const { id } = await call('me/threads_publish', { creation_id: container.id });

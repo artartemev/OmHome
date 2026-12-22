@@ -31,8 +31,8 @@ async function graph(path, params) {
 }
 
 // Right after the site commit Vercel still builds for a minute or two: wait until the poster online is the same
-// file as the local one (same size), so Instagram never picks up an older version.
-async function assertOnline(url, localPath, timeoutMs = 8 * 60 * 1000) {
+// file as the local one (same size), so Instagram and Threads never pick up an older version.
+export async function assertOnline(url, localPath, timeoutMs = 8 * 60 * 1000) {
   const expected = localPath ? (await stat(localPath)).size : null;
   const deadline = Date.now() + timeoutMs;
   let status;
